@@ -190,16 +190,12 @@ static void yz_lifecycle_on_fork(void *data, struct task_struct *parent,
 		return;
 
 	yz_lifecycle_track(child);
-	pr_info(
-	    "yukizygisk: lifecycle: [fork] app pid=%d born from zygote %d\n",
-	    child->pid, parent->pid);
 }
 
 static void yz_lifecycle_on_free(void *data, struct task_struct *p)
 {
 	unsigned long flags;
 	bool tracked = false;
-	uid_t uid = 0;
 	int i;
 
 	(void)data;
@@ -212,15 +208,12 @@ static void yz_lifecycle_on_free(void *data, struct task_struct *p)
 	if (i >= 0 && yz_lifecycle_children[i].start_boottime ==
 			  READ_ONCE(p->start_boottime)) {
 		tracked = true;
-		uid = yz_lifecycle_children[i].uid;
 		hash_del(&yz_lifecycle_children[i].pid_node);
 		yz_lifecycle_children[i].pid = 0;
 	}
 	spin_unlock_irqrestore(&yz_lifecycle_lock, flags);
 
 	if (tracked) {
-		pr_info("yukizygisk: lifecycle: [gone] app pid=%d uid=%u\n",
-			p->pid, uid);
 		yz_fd_handoff_release(p);
 	}
 }
@@ -298,7 +291,7 @@ void yz_lifecycle_on_setresuid(uid_t old_uid, uid_t new_uid)
 	 * sandbox the core already tears itself out of in-process. The kernel
 	 * must not specialize them or broker fds into them -- that domain is
 	 * expected to stay pristine, and any kernel-side residue there is
-	 * observable from inside the sandbox. */
+	 * expected to be absent from inside the sandbox. */
 	if (new_uid % 100000 >= 90000)
 		return;
 

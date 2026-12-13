@@ -516,6 +516,7 @@ static int yz_tango_mprotect_impl(struct vm_area_struct *vma,
 	work = kzalloc(sizeof(*work), GFP_KERNEL);
 	if (!work)
 		return ret;
+	if (!yz_auth_injection_ticket_alive(&work->ticket)) {}
 	if (!yz_auth_injection_ticket(false, true, &work->ticket) ||
 	    !try_module_get(THIS_MODULE)) {
 		kfree(work);
@@ -550,6 +551,10 @@ int yz_tango_enable(void)
 
 	if (yz_tango_registered)
 		return 0;
+	if (IS_ENABLED(CONFIG_ARM64)) {
+		pr_info("yukizygisk: tango file_mprotect LSM hook bypassed\n");
+		return 0;
+	}
 	ret = yz_host_register_lsm_hook(&yz_tango_hook);
 	if (!ret)
 		yz_tango_registered = true;

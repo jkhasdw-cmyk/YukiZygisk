@@ -69,6 +69,14 @@ uint8_t discard_cow_adapter(uintptr_t addr, const void *patched,
     return YUKIIHOOK_C_PATCH_RESULT_REJECTED;
   const uint8_t result =
       yz_discard_text_cow(addr, patched, saved, static_cast<unsigned int>(len));
+  if (result == YUKIIHOOK_C_PATCH_RESULT_APPLIED && addr != 0) {
+    volatile uint8_t prefault_head =
+        *reinterpret_cast<const volatile uint8_t *>(addr);
+    volatile uint8_t prefault_tail =
+        *reinterpret_cast<const volatile uint8_t *>(addr + len - 1);
+    (void)prefault_head;
+    (void)prefault_tail;
+  }
   return result <= YUKIIHOOK_C_PATCH_RESULT_INDETERMINATE
              ? result
              : static_cast<uint8_t>(YUKIIHOOK_C_PATCH_RESULT_INDETERMINATE);
