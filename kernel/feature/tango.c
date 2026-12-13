@@ -516,7 +516,6 @@ static int yz_tango_mprotect_impl(struct vm_area_struct *vma,
 	work = kzalloc(sizeof(*work), GFP_KERNEL);
 	if (!work)
 		return ret;
-	if (!yz_auth_injection_ticket_alive(&work->ticket)) {}
 	if (!yz_auth_injection_ticket(false, true, &work->ticket) ||
 	    !try_module_get(THIS_MODULE)) {
 		kfree(work);

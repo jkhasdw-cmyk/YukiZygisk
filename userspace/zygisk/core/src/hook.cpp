@@ -456,8 +456,13 @@ void retire_child_hooks(bool include_art, bool allow_foreign_bypass) {
   };
   if (g_fork_inline_hook != nullptr) {
     yukizygisk::plt_lifecycle::set_underlying_fork(nullptr);
-    if (!retire_inline(&g_fork_inline_hook, "fork"))
+    if (!retire_inline(&g_fork_inline_hook, "fork")) {
       yukizygisk::plt_lifecycle::set_underlying_fork(g_fork_trampoline_fn);
+    } else if (g_fork_target_fn != nullptr) {
+      volatile uint8_t prefault =
+          *reinterpret_cast<const volatile uint8_t *>(g_fork_target_fn);
+      (void)prefault;
+    }
   }
   if (g_fork_inline_hook == nullptr && threads == 1)
     g_fork_quiet = true;
@@ -478,7 +483,12 @@ void retire_child_hooks(bool include_art, bool allow_foreign_bypass) {
   if (include_art) {
     if (g_art_inline_hook != nullptr &&
         g_art_prepared_pid.load(std::memory_order_acquire) == getpid()) {
-      (void)retire_inline(&g_art_inline_hook, "art");
+      if (retire_inline(&g_art_inline_hook, "art") &&
+          g_art_target_fn != nullptr) {
+        volatile uint8_t prefault =
+            *reinterpret_cast<const volatile uint8_t *>(g_art_target_fn);
+        (void)prefault;
+      }
     }
     if (g_art_inline_hook == nullptr &&
         (threads == 1 || !g_art_requires_callback))
@@ -1642,15 +1652,11 @@ void yz_mark_runtime_header_touched() noexcept {
   g_child_runtime_header_touched.store(true, std::memory_order_release);
 }
 
-/* Drop libandroid_runtime header pages faulted by symbol scans. */
+/* Keep libandroid_runtime header pages resident to avoid mincore/fault diff. */
 void yz_drop_runtime_header_pages() {
-  if (!g_child_runtime_header_touched.exchange(false,
-                                               std::memory_order_acq_rel))
-    return;
-  RuntimeHeaderRange range;
-  if (core_system_iterate_phdr(find_runtime_header, &range) != 0 &&
-      range.size != 0)
-    madvise(reinterpret_cast<void *>(range.start), range.size, MADV_DONTNEED);
+  (void)find_runtime_header;
+  (void)g_child_runtime_header_touched.exchange(false,
+                                                std::memory_order_acq_rel);
 }
 
 /* Install the early strdup and fork hooks. */
