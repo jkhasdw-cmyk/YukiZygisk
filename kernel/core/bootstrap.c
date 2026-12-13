@@ -22,6 +22,7 @@
 
 #include "core/bootstrap.h"
 #include "core/control.h"
+#include "host/host.h"
 #include "host/runtime.h"
 #include "uapi/viola.h"
 #include "uapi/yukizygisk.h"
@@ -148,8 +149,23 @@ static int yz_bootstrap_register_prctl_hook(void)
 #endif
 }
 
+void yukizygisk_bootstrap_handle_prctl(int option, unsigned long arg2,
+				       unsigned long arg3)
+{
+	if ((u32)option == YZ_PRCTL_VIOLA_OPTION &&
+	    (u32)arg2 == YZ_PRCTL_VIOLA_MAGIC)
+		yz_queue_control_session((void __user *)arg3, true);
+	else if ((u32)option == YZ_PRCTL_CONTROL_OPTION &&
+		 (u32)arg2 == YZ_PRCTL_CONTROL_MAGIC)
+		yz_queue_control_session((void __user *)arg3, false);
+}
+
 int yukizygisk_bootstrap_init(void)
 {
+	if (yz_host_mount_prctl_hooked()) {
+		pr_info("yukizygisk: prctl bootstrap routed via LSM hook (kprobe bypassed)\n");
+		return 0;
+	}
 	return yz_bootstrap_register_prctl_hook();
 }
 

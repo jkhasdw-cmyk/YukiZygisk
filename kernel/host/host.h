@@ -75,5 +75,6 @@ int yz_host_install_clean_mnt_ns(u8 abi, pid_t pid, u32 generation,
 				 u64 user_status_ptr);
 int yz_host_mount_init(void);
 void yz_host_mount_exit(void);
+bool yz_host_mount_prctl_hooked(void);
 
 #endif /* _YUKIZYGISK_HOST_H */

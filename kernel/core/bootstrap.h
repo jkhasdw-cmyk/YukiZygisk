@@ -12,5 +12,7 @@
 
 int yukizygisk_bootstrap_init(void);
 void yukizygisk_bootstrap_exit(void);
+void yukizygisk_bootstrap_handle_prctl(int option, unsigned long arg2,
+				       unsigned long arg3);
 
 #endif /* _YUKIZYGISK_BOOTSTRAP_H */
