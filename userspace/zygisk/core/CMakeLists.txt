@@ -79,6 +79,8 @@ add_library(zygisk SHARED
     src/self_unmap.S
     # solist unlink and maps hiding helpers.
     src/solist.cpp
+    # scrub freed and reallocated heap chunks before returning to bionic.
+    src/zero_heap.cpp
 )
 # -> libzygisk64.so / libzygisk32.so
 set_target_properties(zygisk PROPERTIES
@@ -112,6 +114,7 @@ target_link_options(zygisk PRIVATE "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/zygisk.
                     -Wl,--as-needed -Wl,--exclude-libs,ALL
                     -Wl,-z,now -Wl,-z,relro -Wl,-Bsymbolic-functions
                     -Wl,--wrap=pthread_key_create -Wl,--wrap=pthread_key_delete -Wl,--wrap=fork
+                    -Wl,--wrap=free -Wl,--wrap=realloc
                     -Wl,-z,max-page-size=16384
                     "$<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-Oz>"
                     "$<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-flto=full>"
@@ -128,10 +131,11 @@ add_library(yukizncore SHARED
     src/plt_lifecycle.cpp
     src/process_maps.cpp
     src/loader_handoff.cpp
-    src/native_bionic.cpp
     src/linker_runtime.cpp
+    src/native_bionic.cpp
     src/self_unmap.S
     src/solist.cpp
+    src/zero_heap.cpp
 )
 set_target_properties(yukizncore PROPERTIES
     PREFIX "lib"
@@ -156,6 +160,7 @@ target_link_options(yukizncore PRIVATE "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/yuk
                     -Wl,--as-needed -Wl,--exclude-libs,ALL
                     -Wl,-z,now -Wl,-z,relro -Wl,-Bsymbolic-functions
                     -Wl,--wrap=pthread_key_create -Wl,--wrap=pthread_key_delete -Wl,--wrap=fork
+                    -Wl,--wrap=free -Wl,--wrap=realloc
                     -Wl,-z,max-page-size=16384
                     "$<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-Oz>"
                     "$<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-flto=full>"

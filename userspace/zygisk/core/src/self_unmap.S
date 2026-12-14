@@ -50,6 +50,17 @@ yz_self_unmap_tail:
     mov  x16, x2
     br   x16
 .Lretain_retired_core:
+    stp  xzr, xzr, [x16, #0]
+    stp  xzr, xzr, [x16, #16]
+    stp  xzr, xzr, [x16, #32]
+    stp  xzr, xzr, [x16, #48]
+    stp  xzr, xzr, [x16, #64]
+    stp  xzr, xzr, [x16, #80]
+    stp  xzr, xzr, [x16, #96]
+    stp  xzr, xzr, [x16, #112]
+    stp  xzr, xzr, [x16, #128]
+    stp  xzr, xzr, [x16, #144]
+    str  xzr, [x16, #160]
     mov  w0, wzr
     ret
 .size yz_self_unmap_tail, .-yz_self_unmap_tail
