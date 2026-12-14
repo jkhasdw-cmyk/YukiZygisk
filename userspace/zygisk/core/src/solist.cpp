@@ -14,6 +14,7 @@
 #include "soinfo_layout.hpp"
 #include "solist.hpp"
 
+#include <cerrno>
 #include <climits>
 #include <elf.h>
 #include <fcntl.h>
@@ -153,8 +154,14 @@ public:
     return result;
   }
 
-  [[nodiscard]] yukizygisk::native_bionic::Object runtime_object() const {
-    return {identity_, path_, load_bias_, runtime_base_};
+  [[nodiscard]] bool
+  runtime_object(yukizygisk::native_bionic::Object &out) const {
+    if (!out.path.try_assign(path_))
+      return false;
+    out.identity = identity_;
+    out.bias = load_bias_;
+    out.base = runtime_base_;
+    return true;
   }
   [[nodiscard]] const char *path() const { return path_; }
 
@@ -1122,32 +1129,9 @@ int spoof_fd_maps(int fd, bool private_only) {
 }
 
 int name_anonymous_exec() {
-  FILE *fp = fopen("/proc/self/maps", "re");
-  if (fp == nullptr)
-    return 0;
-  char line[512];
-  int n = 0;
-  while (fgets(line, sizeof(line), fp) != nullptr) {
-    uintptr_t start = 0, end = 0;
-    char perms[5] = {};
-    int path_off = 0;
-    if (sscanf(line, "%" SCNxPTR "-%" SCNxPTR " %4s %*s %*s %*s %n", &start,
-               &end, perms, &path_off) < 3)
-      continue;
-    if (strchr(perms, 'x') == nullptr)
-      continue; // executable only
-    const char *path = line + path_off;
-    while (*path == ' ')
-      ++path;
-    if (*path != '\0' && *path != '\n')
-      continue; // already named or file-backed -> leave alone
-    prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, reinterpret_cast<void *>(start),
-          end - start, "dalvik-jit-code-cache");
-    ++n;
-  }
-  fclose(fp);
-  SLOGI("maps-spoof: named %d bare anon exec seg(s)", n);
-  return n;
+  // Android 10+ uses /memfd:jit-cache rather than [anon:dalvik-jit-code-cache];
+  // labeling bare anonymous r-xp VMAs with the legacy ART name is a detectable tell.
+  return 0;
 }
 
 } // namespace yuki::solist
@@ -1179,12 +1163,15 @@ bool resolve_loader(const Maps &maps, LoaderApi &api, Failure &failure) {
       symbols.find_exact("__loader_dlvsym", api.file_offsets[4]);
   if (lookup_version == 0)
     return false;
+  if (!symbols.runtime_object(api.linker)) {
+    failure = {Stage::Linker, Error::MapsUnavailable, ENOMEM};
+    return false;
+  }
   api.open = reinterpret_cast<OpenExt>(open);
   api.iterate = reinterpret_cast<Iterate>(iterate);
   api.address_info = reinterpret_cast<AddressInfo>(address_info);
   api.lookup = reinterpret_cast<Lookup>(lookup);
   api.lookup_version = reinterpret_cast<LookupVersion>(lookup_version);
-  api.linker = symbols.runtime_object();
   failure = {Stage::Linker, Error::None, 0};
   return true;
 }
