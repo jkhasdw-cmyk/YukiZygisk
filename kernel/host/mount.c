@@ -42,8 +42,6 @@
 #endif
 #include <uapi/linux/mount.h>
 #include <uapi/linux/sched.h>
-#include "core/bootstrap.h"
-#include "uapi/viola.h"
 
 #include "core/auth.h"
 #include "feature/api.h"
@@ -680,11 +678,6 @@ static struct yz_host_lsm_hook yz_mount_ns_prctl_lsm_hook =
 			  0);
 static bool yz_mount_ns_prctl_hooked;
 
-bool yz_host_mount_prctl_hooked(void)
-{
-	return READ_ONCE(yz_mount_ns_prctl_hooked);
-}
-
 static YZ_INDIRECT_CALL int
 yz_call_orig_task_prctl(yz_host_task_prctl_fn orig, int option,
 			unsigned long arg2, unsigned long arg3,
@@ -825,13 +818,6 @@ static int yz_host_task_prctl_hook_impl(int option, unsigned long arg2,
 	u64 provided;
 	u32 subop;
 	u32 abi;
-
-	if (unlikely((u32)option == YZ_PRCTL_VIOLA_OPTION ||
-		     (u32)option == YZ_PRCTL_CONTROL_OPTION)) {
-		yukizygisk_bootstrap_handle_prctl(option, arg2, arg3);
-		return yz_call_orig_task_prctl(orig, option, arg2, arg3, arg4,
-					       arg5);
-	}
 
 	if (likely((u32)option != YZ_PRCTL_CHILD_OPTION))
 		return yz_call_orig_task_prctl(orig, option, arg2, arg3, arg4,
