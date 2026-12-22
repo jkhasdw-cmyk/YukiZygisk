@@ -45,6 +45,34 @@ jobs:
           fi
           printf 'ANDROID_NDK_HOME=%s\nANDROID_NDK=%s\n' "$viola_ndk_root" "$viola_ndk_root" >> "$GITHUB_ENV"
 
+      - name: Patch YukiLinker arm64 self_unmap ret_ctx scrub
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("userspace/zygisk/third_party/yukiconnector/third_party/yukilinker/src/arch/arm64/self_unmap.S")
+          s = p.read_text()
+          target = ".Lretain_retired_core:\n    mov  w0, wzr\n    ret"
+          repl = (
+              ".Lretain_retired_core:\n"
+              "    stp  xzr, xzr, [x16, #0]\n"
+              "    stp  xzr, xzr, [x16, #16]\n"
+              "    stp  xzr, xzr, [x16, #32]\n"
+              "    stp  xzr, xzr, [x16, #48]\n"
+              "    stp  xzr, xzr, [x16, #64]\n"
+              "    stp  xzr, xzr, [x16, #80]\n"
+              "    stp  xzr, xzr, [x16, #96]\n"
+              "    stp  xzr, xzr, [x16, #112]\n"
+              "    stp  xzr, xzr, [x16, #128]\n"
+              "    stp  xzr, xzr, [x16, #144]\n"
+              "    str  xzr, [x16, #160]\n"
+              "    mov  w0, wzr\n"
+              "    ret"
+          )
+          assert s.count(target) == 1, f"unexpected match count in {p}"
+          p.write_text(s.replace(target, repl, 1))
+          print("patched", p)
+          PY
+
       - name: Generate ephemeral dev NIST P-521 cert+sign GPG key and build Viola
         run: |
           set -euo pipefail
@@ -262,6 +290,34 @@ jobs:
         with:
           name: dev-gpg-bundle
           path: build/dev_gpg
+
+      - name: Patch YukiLinker arm64 self_unmap ret_ctx scrub
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("userspace/zygisk/third_party/yukiconnector/third_party/yukilinker/src/arch/arm64/self_unmap.S")
+          s = p.read_text()
+          target = ".Lretain_retired_core:\n    mov  w0, wzr\n    ret"
+          repl = (
+              ".Lretain_retired_core:\n"
+              "    stp  xzr, xzr, [x16, #0]\n"
+              "    stp  xzr, xzr, [x16, #16]\n"
+              "    stp  xzr, xzr, [x16, #32]\n"
+              "    stp  xzr, xzr, [x16, #48]\n"
+              "    stp  xzr, xzr, [x16, #64]\n"
+              "    stp  xzr, xzr, [x16, #80]\n"
+              "    stp  xzr, xzr, [x16, #96]\n"
+              "    stp  xzr, xzr, [x16, #112]\n"
+              "    stp  xzr, xzr, [x16, #128]\n"
+              "    stp  xzr, xzr, [x16, #144]\n"
+              "    str  xzr, [x16, #160]\n"
+              "    mov  w0, wzr\n"
+              "    ret"
+          )
+          assert s.count(target) == 1, f"unexpected match count in {p}"
+          p.write_text(s.replace(target, repl, 1))
+          print("patched", p)
+          PY
 
       - name: Sign and package android14-6.1 module
         run: |
