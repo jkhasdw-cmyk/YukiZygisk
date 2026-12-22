@@ -1,0 +1,286 @@
+name: Build YukiZygisk android14-6.1 (Dev)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - stealth-main-20261222
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  VIOLA_NDK_VERSION: "30.0.16248370"
+
+jobs:
+  prepare-viola-dev:
+    name: Prepare Dev Viola context
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/requirements-viola.txt
+
+      - name: Install Python deps
+        run: python3 -m pip install -r tools/requirements-viola.txt
+
+      - name: Select fixed Android NDK
+        run: |
+          set -euo pipefail
+          viola_ndk_root="${ANDROID_HOME:?Android SDK is unavailable}/ndk/$VIOLA_NDK_VERSION"
+          if [ ! -f "$viola_ndk_root/source.properties" ]; then
+            sdkmanager --sdk_root="$ANDROID_HOME" --install "ndk;$VIOLA_NDK_VERSION"
+          fi
+          printf 'ANDROID_NDK_HOME=%s\nANDROID_NDK=%s\n' "$viola_ndk_root" "$viola_ndk_root" >> "$GITHUB_ENV"
+
+      - name: Generate ephemeral dev NIST P-521 cert+sign GPG key and build Viola
+        run: |
+          set -euo pipefail
+          mkdir -p build/dev_gpg
+          export GNUPGHOME="$PWD/build/dev_gpg/gnupg"
+          mkdir -p "$GNUPGHOME"
+          chmod 0700 "$GNUPGHOME"
+          gpg --no-options --homedir "$GNUPGHOME" --batch --yes --pinentry-mode loopback --passphrase '' \
+            --quick-generate-key "YukiZygisk Dev <dev@local>" nistp521 cert 1y
+          PRIMARY_FPR="$(gpg --no-options --homedir "$GNUPGHOME" --with-colons --list-keys | awk -F: '$1=="fpr"{print $10; exit}')"
+          gpg --no-options --homedir "$GNUPGHOME" --batch --yes --pinentry-mode loopback --passphrase '' \
+            --quick-add-key "$PRIMARY_FPR" nistp521/sign sign 1y
+          SIGN_FPR="$(gpg --no-options --homedir "$GNUPGHOME" --with-colons --list-keys | awk -F: '$1=="sub"{s=1;next} s&&$1=="fpr"{print $10; exit}')"
+          echo "PRIMARY_FPR=$PRIMARY_FPR SIGN_FPR=$SIGN_FPR"
+          gpg --no-options --homedir "$GNUPGHOME" --export "$PRIMARY_FPR" > build/dev_gpg/dev_pub.pgp
+          gpg --no-options --homedir "$GNUPGHOME" --batch --yes --passphrase '' --pinentry-mode loopback --export-secret-subkeys "$SIGN_FPR" > build/dev_gpg/dev_sec.pgp
+          printf '%s\n' "$SIGN_FPR" > build/dev_gpg/sign_fpr.txt
+          ./build.sh viola --viola-profile dev --viola-key "$SIGN_FPR" --viola-public-key build/dev_gpg/dev_pub.pgp
+
+      - name: Upload dev Viola context
+        uses: actions/upload-artifact@v6
+        with:
+          name: dev-viola-context
+          path: |
+            build/viola/context.json
+            build/viola/publisher.pgp
+            build/viola/viola_build.h
+            build/viola/viola_loader.h
+          if-no-files-found: error
+
+      - name: Upload dev Viola binary
+        uses: actions/upload-artifact@v6
+        with:
+          name: dev-viola-bin
+          path: build/out/viola
+          if-no-files-found: error
+
+      - name: Upload ephemeral dev GPG bundle
+        uses: actions/upload-artifact@v6
+        with:
+          name: dev-gpg-bundle
+          path: |
+            build/dev_gpg/dev_pub.pgp
+            build/dev_gpg/dev_sec.pgp
+            build/dev_gpg/sign_fpr.txt
+          if-no-files-found: error
+
+  build-lkm-61:
+    needs: prepare-viola-dev
+    uses: ./.github/workflows/ddk-lkm.yml
+    with:
+      kmi: android14-6.1
+      ddk_release: "20261202"
+      viola_context_artifact: dev-viola-context
+
+  build-userspace-dev:
+    name: Build ARM userspace (Dev)
+    needs: prepare-viola-dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/requirements-viola.txt
+
+      - name: Install Python deps
+        run: python3 -m pip install -r tools/requirements-viola.txt
+
+      - name: Select fixed Android NDK
+        run: |
+          set -euo pipefail
+          viola_ndk_root="${ANDROID_HOME:?Android SDK is unavailable}/ndk/$VIOLA_NDK_VERSION"
+          if [ ! -f "$viola_ndk_root/source.properties" ]; then
+            sdkmanager --sdk_root="$ANDROID_HOME" --install "ndk;$VIOLA_NDK_VERSION"
+          fi
+          printf 'ANDROID_NDK_HOME=%s\nANDROID_NDK=%s\n' "$viola_ndk_root" "$viola_ndk_root" >> "$GITHUB_ENV"
+
+      - name: Download dev Viola context
+        uses: actions/download-artifact@v7
+        with:
+          name: dev-viola-context
+          path: build/viola
+
+      - name: Download ephemeral dev GPG bundle
+        uses: actions/download-artifact@v7
+        with:
+          name: dev-gpg-bundle
+          path: build/dev_gpg
+
+      - name: Patch YukiLinker arm64 self_unmap ret_ctx scrub
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("userspace/zygisk/third_party/yukiconnector/third_party/yukilinker/src/arch/arm64/self_unmap.S")
+          s = p.read_text()
+          target = ".Lretain_retired_core:\n    mov  w0, wzr\n    ret"
+          repl = (
+              ".Lretain_retired_core:\n"
+              "    stp  xzr, xzr, [x16, #0]\n"
+              "    stp  xzr, xzr, [x16, #16]\n"
+              "    stp  xzr, xzr, [x16, #32]\n"
+              "    stp  xzr, xzr, [x16, #48]\n"
+              "    stp  xzr, xzr, [x16, #64]\n"
+              "    stp  xzr, xzr, [x16, #80]\n"
+              "    stp  xzr, xzr, [x16, #96]\n"
+              "    stp  xzr, xzr, [x16, #112]\n"
+              "    stp  xzr, xzr, [x16, #128]\n"
+              "    stp  xzr, xzr, [x16, #144]\n"
+              "    str  xzr, [x16, #160]\n"
+              "    mov  w0, wzr\n"
+              "    ret"
+          )
+          assert s.count(target) == 1, f"unexpected match count in {p}"
+          p.write_text(s.replace(target, repl, 1))
+          print("patched", p)
+          PY
+
+      - name: Build daemon, ctl, and payloads
+        run: |
+          set -euo pipefail
+          SIGN_FPR="$(cat build/dev_gpg/sign_fpr.txt)"
+          ./build.sh daemon --viola-profile dev --viola-key "$SIGN_FPR" --viola-public-key build/dev_gpg/dev_pub.pgp
+          ./build.sh ctl --viola-profile dev --viola-key "$SIGN_FPR" --viola-public-key build/dev_gpg/dev_pub.pgp
+          ./build.sh payloads --viola-profile dev --viola-key "$SIGN_FPR" --viola-public-key build/dev_gpg/dev_pub.pgp
+
+      - name: Upload userspace artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: dev-userspace-arm64
+          path: |
+            build/out/zygiskd64
+            build/out/zygiskd32
+            build/out/yzctl
+            build/out/libzygisk64.so
+            build/out/libzygisk32.so
+            build/out/libyloader64.so
+            build/out/libyloader32.so
+            build/out/libyukizncore64.so
+            build/out/libyukizncore32.so
+          if-no-files-found: error
+
+  package-dev:
+    name: Package android14-6.1 Dev ZIP
+    needs:
+      - prepare-viola-dev
+      - build-lkm-61
+      - build-userspace-dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.28.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: webui/pnpm-lock.yaml
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/requirements-viola.txt
+
+      - name: Install Python deps
+        run: python3 -m pip install -r tools/requirements-viola.txt
+
+      - name: Select fixed Android NDK
+        run: |
+          set -euo pipefail
+          viola_ndk_root="${ANDROID_HOME:?Android SDK is unavailable}/ndk/$VIOLA_NDK_VERSION"
+          if [ ! -f "$viola_ndk_root/source.properties" ]; then
+            sdkmanager --sdk_root="$ANDROID_HOME" --install "ndk;$VIOLA_NDK_VERSION"
+          fi
+          printf 'ANDROID_NDK_HOME=%s\nANDROID_NDK=%s\n' "$viola_ndk_root" "$viola_ndk_root" >> "$GITHUB_ENV"
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: dev-viola-context
+          path: build/viola
+      - uses: actions/download-artifact@v7
+        with:
+          name: dev-viola-bin
+          path: build/out
+      - uses: actions/download-artifact@v7
+        with:
+          name: yukizygisk-lkm-android14-6.1
+          path: build/out/lkm
+      - uses: actions/download-artifact@v7
+        with:
+          name: dev-userspace-arm64
+          path: build/out
+      - uses: actions/download-artifact@v7
+        with:
+          name: dev-gpg-bundle
+          path: build/dev_gpg
+
+      - name: Sign and package android14-6.1 module
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$(mktemp -d)"
+          chmod 0700 "$GNUPGHOME"
+          gpg --no-options --homedir "$GNUPGHOME" --batch --yes --import build/dev_gpg/dev_pub.pgp
+          gpg --no-options --homedir "$GNUPGHOME" --batch --yes --passphrase '' --pinentry-mode loopback --import build/dev_gpg/dev_sec.pgp
+          SIGN_FPR="$(cat build/dev_gpg/sign_fpr.txt)"
+          ./build.sh package -k android14-6.1 \
+            --viola-profile dev \
+            --viola-key "$SIGN_FPR" \
+            --viola-public-key build/dev_gpg/dev_pub.pgp \
+            --skip-viola --skip-kernel --skip-daemon --skip-ctl --skip-payloads
+          ls -lh build/out/YukiZygisk-*.zip
+
+      - name: Upload final android14-6.1 dev module ZIP
+        uses: actions/upload-artifact@v6
+        with:
+          name: YukiZygisk-android14-6.1-dev-zip
+          path: build/out/YukiZygisk-*.zip
+          if-no-files-found: error

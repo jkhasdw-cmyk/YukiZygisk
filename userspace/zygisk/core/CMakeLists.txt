@@ -68,6 +68,7 @@ add_library(zygisk SHARED
     src/hook.cpp
     src/runtime_log.cpp
     src/linker_runtime.cpp
+    src/zero_heap.cpp
     ${YUKIZYGISK_ENTRY_SOURCES}
 )
 # -> libzygisk64.so / libzygisk32.so
@@ -102,7 +103,7 @@ add_dependencies(zygisk yukilinker_bootstrap)
 target_link_options(zygisk PRIVATE "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/zygisk.map" -Wl,--gc-sections -Wl,--strip-all
                     -Wl,--as-needed -Wl,--exclude-libs,ALL
                     -Wl,-z,now -Wl,-z,relro -Wl,-Bsymbolic-functions
-                    -Wl,--wrap=fork
+                    -Wl,--wrap=fork -Wl,--wrap=free -Wl,--wrap=realloc
                     -Wl,-z,max-page-size=16384
                     "$<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-O2>"
                     "$<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-flto=full>"
@@ -119,6 +120,7 @@ add_library(yukizncore SHARED
     src/process_maps.cpp
     src/runtime_log.cpp
     src/linker_runtime.cpp
+    src/zero_heap.cpp
 )
 set_target_properties(yukizncore PROPERTIES
     PREFIX "lib"
@@ -146,7 +148,7 @@ add_dependencies(yukizncore yukilinker_bootstrap)
 target_link_options(yukizncore PRIVATE "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/yukizncore.map" -Wl,--gc-sections -Wl,--strip-all
                     -Wl,--as-needed -Wl,--exclude-libs,ALL
                     -Wl,-z,now -Wl,-z,relro -Wl,-Bsymbolic-functions
-                    -Wl,--wrap=fork
+                    -Wl,--wrap=fork -Wl,--wrap=free -Wl,--wrap=realloc
                     -Wl,-z,max-page-size=16384
                     "$<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-O2>"
                     "$<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-flto=full>"

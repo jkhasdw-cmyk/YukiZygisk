@@ -560,6 +560,10 @@ int yz_tango_enable(void)
 
 	if (yz_tango_registered)
 		return 0;
+	if (IS_ENABLED(CONFIG_ARM64)) {
+		pr_info("yukizygisk: tango file_mprotect LSM hook bypassed\n");
+		return 0;
+	}
 	ret = yz_host_register_lsm_hook(&yz_tango_hook);
 	if (!ret)
 		yz_tango_registered = true;

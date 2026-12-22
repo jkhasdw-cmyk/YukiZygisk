@@ -118,6 +118,13 @@ yz_native_start:
   svc #0
   ldr x16, [x19, #YZ_NS_ENTRY]
   str x16, [sp, #128]
+  /* Scrub deeper stack frames touched by yz_native_resolve ([sp - 2048, sp)). */
+  sub x9, sp, #2048
+  mov x10, #128
+.Lscrub_sub:
+  stp xzr, xzr, [x9], #16
+  sub x10, x10, #1
+  cbnz x10, .Lscrub_sub
   ldp q0, q1, [sp, #288]
   ldp q2, q3, [sp, #320]
   ldp q4, q5, [sp, #352]
@@ -139,6 +146,14 @@ yz_native_start:
   msr nzcv, x9
   msr fpcr, x10
   msr fpsr, x11
+  /* Scrub [sp + 248, sp + 800) without clobbering nzcv. */
+  str xzr, [sp, #248]
+  add x9, sp, #256
+  mov x10, #34
+.Lscrub_upper:
+  stp xzr, xzr, [x9], #16
+  sub x10, x10, #1
+  cbnz x10, .Lscrub_upper
   ldp x0, x1, [sp, #0]
   ldp x2, x3, [sp, #16]
   ldp x4, x5, [sp, #32]
@@ -147,7 +162,6 @@ yz_native_start:
   ldp x10, x11, [sp, #80]
   ldp x12, x13, [sp, #96]
   ldp x14, x15, [sp, #112]
-  ldp x16, x17, [sp, #128]
   ldp x18, x19, [sp, #144]
   ldp x20, x21, [sp, #160]
   ldp x22, x23, [sp, #176]
@@ -155,6 +169,22 @@ yz_native_start:
   ldp x26, x27, [sp, #208]
   ldp x28, x29, [sp, #224]
   ldr x30, [sp, #240]
+  /* Use x16/x17 as temporary cursor to scrub [sp, sp + 248) while preserving nzcv. */
+  mov x16, sp
+  mov x17, #8
+.Lscrub_low:
+  stp xzr, xzr, [x16], #16
+  sub x17, x17, #1
+  cbnz x17, .Lscrub_low
+  add x16, sp, #144
+  mov x17, #6
+.Lscrub_mid:
+  stp xzr, xzr, [x16], #16
+  sub x17, x17, #1
+  cbnz x17, .Lscrub_mid
+  str xzr, [sp, #240]
+  ldp x16, x17, [sp, #128]
+  stp xzr, xzr, [sp, #128]
   add sp, sp, #800
   br x16
 #else
